@@ -9,11 +9,175 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/lib/selection.sh"
 
 notify_translation() {
-    /usr/bin/osascript - "$1" <<'APPLESCRIPT'
-on run argv
-    display notification (item 1 of argv) with title "Auto Translate EN↔JP"
-end run
-APPLESCRIPT
+    # User preference: no success, failure, cancellation, or busy notifications.
+    :
+}
+
+record_paste_status() {
+    # One bounded allowlisted code only; never pass text, context, or stderr here.
+    local code="${1:-}"
+    case "$code" in
+        translation_copied|paste_not_sent|paste_sent|paste_copy_unconfirmed|paste_app_changed|paste_app_unknown|paste_permission_required|paste_event_failed|paste_helper_missing) ;;
+        *) code=paste_event_failed ;;
+    esac
+    if [ ! -L "$guard_status_file" ] && [ ! -d "$guard_status_file" ] && printf '%s' "$code" > "$guard_status_tmp" 2>/dev/null; then
+        /bin/mv -f "$guard_status_tmp" "$guard_status_file" >/dev/null 2>&1 || true
+    fi
+    # Diagnostics must never change translation or replacement control flow.
+    return 0
+}
+
+translate_text_local() {
+    local source_language="$1"
+    local target_language="$2"
+    local input="$3"
+    local engine="${TRANSLATE_ENGINE:-plamo}"
+    local client_bin="${LOCAL_TRANSLATE_CLIENT:-${APPLE_TRANSLATE_BIN:-$SCRIPT_DIR/native/apple-translate-daemon}}"
+    local local_socket=""
+
+    case "$engine" in
+        plamo)
+            local_socket="${PLAMO_TRANSLATE_SOCKET:-$HOME/Library/Caches/dotfiles-plamo-translate/t.sock}"
+            ;;
+        apple)
+            local_socket="${APPLE_TRANSLATE_SOCKET:-$HOME/Library/Caches/dotfiles-apple-translate/t.sock}"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+
+    if [ ! -x "$client_bin" ] || [ ! -S "$local_socket" ]; then
+        return 1
+    fi
+
+    printf '%s' "$input" | "$client_bin" --client "$local_socket" "$source_language" "$target_language" 2>/dev/null
+}
+
+google_translate_api_key() {
+    if [ -n "${GOOGLE_CLOUD_TRANSLATE_API_KEY:-}" ]; then
+        printf '%s' "$GOOGLE_CLOUD_TRANSLATE_API_KEY"
+        return 0
+    fi
+
+    if [ "${GOOGLE_CLOUD_TRANSLATE_DISABLE_KEYCHAIN:-0}" = "1" ] || [ ! -x /usr/bin/security ]; then
+        return 0
+    fi
+
+    local account="${USER:-${LOGNAME:-}}"
+    if [ -z "$account" ]; then
+        account="$(/usr/bin/id -un)"
+    fi
+
+    /usr/bin/security find-generic-password \
+        -a "$account" \
+        -s "dotfiles-google-cloud-translate" \
+        -w 2>/dev/null || true
+}
+
+translate_text() {
+    local source_language="$1"
+    local target_language="$2"
+    local input="$3"
+    local api_key="$4"
+    local request_body response_with_status curl_exit http_status response
+
+    if ! request_body="$(
+        /usr/bin/python3 -c '
+import json
+import sys
+
+print(json.dumps({
+    "q": sys.argv[3],
+    "source": sys.argv[1],
+    "target": sys.argv[2],
+    "format": "text",
+}, ensure_ascii=False))
+' "$source_language" "$target_language" "$input"
+    )"; then
+        return 1
+    fi
+
+    if response_with_status="$(
+        /usr/bin/curl \
+            --fail \
+            --silent \
+            --show-error \
+            --connect-timeout 5 \
+            --max-time 15 \
+            --request POST \
+            --header "Content-Type: application/json; charset=utf-8" \
+            --header "X-goog-api-key: $api_key" \
+            --data "$request_body" \
+            --write-out '\n%{http_code}' \
+            "https://translation.googleapis.com/language/translate/v2" 2>/dev/null
+    )"; then
+        curl_exit=0
+    else
+        curl_exit=$?
+    fi
+
+    http_status="${response_with_status##*$'\n'}"
+    response="${response_with_status%$'\n'*}"
+
+    if [ "$http_status" = "429" ]; then
+        return 2
+    fi
+
+    if [ "$http_status" = "401" ] || [ "$http_status" = "403" ]; then
+        return 3
+    fi
+
+    case "$http_status" in
+        2[0-9][0-9]) ;;
+        *) return 1 ;;
+    esac
+
+    if [ "$curl_exit" -ne 0 ]; then
+        return 1
+    fi
+
+    printf '%s' "$response" | /usr/bin/python3 -c '
+import html
+import json
+import sys
+
+try:
+    payload = json.load(sys.stdin)
+    translations = payload.get("data", {}).get("translations")
+    if not isinstance(translations, list) or not translations:
+        raise ValueError
+
+    parts = []
+    for item in translations:
+        if not isinstance(item, dict) or not isinstance(item.get("translatedText"), str):
+            raise ValueError
+        parts.append(item["translatedText"])
+
+    translation = html.unescape("".join(parts))
+    if not translation:
+        raise ValueError
+except Exception:
+    raise SystemExit(1)
+
+sys.stdout.write(translation)
+'
+}
+
+open_translation_page() {
+    local source_language="$1"
+    local target_language="$2"
+    local input="$3"
+    local encoded_input translation_url
+
+    if ! encoded_input="$(
+        /usr/bin/python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$input"
+    )"; then
+        return 1
+    fi
+
+    translation_url="https://translate.google.com/?sl=${source_language}&tl=${target_language}&text=${encoded_input}&op=translate"
+    /usr/bin/open "$translation_url" >/dev/null 2>&1
 }
 
 set_clipboard_fallback() {
@@ -23,6 +187,19 @@ on run argv
 end run
 APPLESCRIPT
 }
+
+# Own only our temporary context; never remove another invocation's lock.
+umask 077
+guard_lock="${TMPDIR:-/tmp}/dotfiles-translate-${UID}.lock"
+if ! /bin/mkdir "$guard_lock" 2>/dev/null; then
+    notify_translation "別の翻訳が実行中です。完了後に再試行してください" || true
+    exit 1
+fi
+guard_status_tmp="$guard_lock/paste-status.tmp"
+guard_status_file="${TMPDIR:-/tmp}/dotfiles-translate-${UID}.paste-status"
+trap '/bin/rm -f "$guard_status_tmp"; /bin/rmdir "$guard_lock" 2>/dev/null || true' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 if [ "${1:-}" = "--from-clipboard" ]; then
     text="$(pbpaste)"
@@ -35,28 +212,82 @@ if [ -z "$text" ]; then
     exit 1
 fi
 
-if echo "$text" | grep -qE '[ぁ-んァ-ヶー一-龠０-９]'; then
-    translation="$(/opt/homebrew/bin/trans -brief ja:en "$text" 2>/dev/null)"
-    echo "→ English"
+record_paste_status paste_not_sent
+
+if printf '%s\n' "$text" | grep -qE '[ぁ-んァ-ヶー一-龠０-９]'; then
+    source_language="ja"
+    target_language="en"
+    direction="→ English"
 else
-    translation="$(/opt/homebrew/bin/trans -brief en:ja "$text" 2>/dev/null)"
-    echo "→ 日本語"
+    source_language="en"
+    target_language="ja"
+    direction="→ 日本語"
+fi
+
+translation=""
+if translation="$(translate_text_local "$source_language" "$target_language" "$text")" && [ -n "$translation" ]; then
+    :
+else
+    api_key="$(google_translate_api_key)"
+    if [ -z "$api_key" ]; then
+        notify_translation "Google Cloud Translation APIキーが設定されていません" || true
+        echo "Google Cloud Translation APIキーが設定されていません" >&2
+        exit 1
+    fi
+
+    if translation="$(translate_text "$source_language" "$target_language" "$text" "$api_key")"; then
+        :
+    else
+        translation_status=$?
+        if [ "$translation_status" -eq 2 ]; then
+            if open_translation_page "$source_language" "$target_language" "$text"; then
+                notify_translation "接続制限中です。Google 翻訳を開きました。結果を手動でコピーしてください" || true
+                exit 0
+            fi
+
+            notify_translation "接続制限中" || true
+            echo "接続制限中" >&2
+            exit 1
+        fi
+
+        if [ "$translation_status" -eq 3 ]; then
+            notify_translation "Google Cloud Translationの認証を確認してください" || true
+            echo "Google Cloud Translationの認証を確認してください" >&2
+            exit 1
+        fi
+
+        if open_translation_page "$source_language" "$target_language" "$text"; then
+            notify_translation "Google Cloud Translationに接続できないため、Google 翻訳を開きました。結果を手動でコピーしてください" || true
+            exit 0
+        fi
+
+        notify_translation "翻訳に失敗しました" || true
+        echo "翻訳に失敗しました" >&2
+        exit 1
+    fi
 fi
 
 if [ -z "$translation" ]; then
-    echo "翻訳に失敗しました"
+    notify_translation "翻訳に失敗しました" || true
+    echo "翻訳に失敗しました" >&2
     exit 1
 fi
 
+echo "$direction"
+
 printf '%s' "$translation" | /usr/bin/pbcopy
 
-if [ "$(/usr/bin/pbpaste)" != "$translation" ]; then
+copied="$(/usr/bin/pbpaste)"
+if [ "$copied" != "$translation" ]; then
     set_clipboard_fallback "$translation"
+    copied="$(/usr/bin/pbpaste)"
 fi
 
-notification_text="$(printf '%s' "$translation" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//')"
-notification_text="$(
-    /usr/bin/python3 -c 'import sys; print(sys.argv[1][:140])' "$notification_text"
-)"
-
-notify_translation "$notification_text"
+# Verify the actual clipboard after the existing fallback; never paste stale data.
+if [ "$copied" != "$translation" ]; then
+    record_paste_status paste_copy_unconfirmed
+    exit 1
+fi
+# Recovery: translation and copy complete; automatic paste is disabled.
+record_paste_status translation_copied
+exit 0

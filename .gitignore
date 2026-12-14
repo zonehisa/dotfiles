@@ -53,3 +53,6 @@ codex/skills/**/__pycache__/
 codex/skills/**/*.pyc
 codex/skills/**/.pytest_cache/
 codex/skills/**/.ruff_cache/
+
+# Native binaries built locally
+bin/native/apple-translate-daemon

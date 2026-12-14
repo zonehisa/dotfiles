@@ -76,4 +76,4 @@ macOS 側のリンクを戻す場合:
 - `gh` の認証情報は [`hosts.yml`](./.gitignore) で ignore しており、この repo には含めません。
 - `Karabiner-Elements` は GUI 保存時にシンボリックリンクが上書きされるため、`./setup.sh link` で通常ファイルとしてコピー配置されます。
 - `bin/` 配下のスクリプトは `pbpaste`, `pbcopy`, `osascript`, `open`, `say` など macOS のコマンドを前提にしています。
-- `bin/native/apple-translate-daemon` はローカル配置のバイナリ（Git 対象外）で、ソースコードは [`bin/native/AppleTranslateDaemon.swift`](./bin/native/AppleTranslateDaemon.swift) です。
+- `bin/native/apple-translate-daemon` はローカル配置のバイナリ（Git 対象外）で、ソースコードは [`bin/native/AppleTranslateDaemon.swift`](./bin/native/AppleTranslateDaemon.swift) です。ビルドする場合は [`./bin/native/build.sh`](./bin/native/build.sh) を実行してください。

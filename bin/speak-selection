@@ -7,7 +7,6 @@ export LC_ALL="en_US.UTF-8"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 . "$SCRIPT_DIR/lib/selection.sh"
 
-VOICE="${SPEAK_SELECTION_VOICE:-Samantha}"
 RATE="${SPEAK_SELECTION_RATE:-170}"
 
 if [ "${1:-}" = "--from-clipboard" ]; then
@@ -21,6 +20,14 @@ text="$(printf '%s' "$text" | tr '\n' ' ' | sed 's/[[:space:]]\+/ /g; s/^ //; s/
 if [ -z "$text" ]; then
     echo "選択テキストをコピーできませんでした"
     exit 1
+fi
+
+if [ -n "${SPEAK_SELECTION_VOICE:-}" ]; then
+    VOICE="$SPEAK_SELECTION_VOICE"
+elif printf '%s' "$text" | grep -qE '[ぁ-んァ-ヶー一-龠０-９]'; then
+    VOICE="Kyoko"
+else
+    VOICE="Samantha"
 fi
 
 /usr/bin/say -v "$VOICE" -r "$RATE" "[[slnc 180]] $text"

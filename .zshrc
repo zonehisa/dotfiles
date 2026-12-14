@@ -23,32 +23,45 @@ if command -v brew >/dev/null 2>&1; then
     eval "$("$(command -v brew)" shellenv)"
 fi
 
-# pyenv
+# pyenv（shims を即時通し、pyenv 本体の初期化は初回実行時に遅延）
 export PYENV_ROOT="$HOME/.pyenv"
-export PATH="$PYENV_ROOT/bin:$PATH"
-if command -v pyenv 1>/dev/null 2>&1; then
-  eval "$(pyenv init --path)"
-  eval "$(pyenv init -)"
+export PATH="$PYENV_ROOT/shims:$PYENV_ROOT/bin:$PATH"
+if command -v pyenv >/dev/null 2>&1; then
+  pyenv() {
+    unfunction pyenv
+    eval "$(command pyenv init - zsh)"
+    pyenv "$@"
+  }
 fi
 
-# NVM
+# NVM（既定バージョンの bin を即時通し、nvm 本体は初回実行時に遅延ロード）
 export NVM_DIR="$HOME/.nvm"
-if [[ -s "$NVM_DIR/nvm.sh" ]]; then
-  \. "$NVM_DIR/nvm.sh"
-elif [[ -s "/opt/homebrew/opt/nvm/nvm.sh" ]]; then
-  \. "/opt/homebrew/opt/nvm/nvm.sh"
-elif [[ -s "/usr/share/nvm/init-nvm.sh" ]]; then
-  \. "/usr/share/nvm/init-nvm.sh"
+if [[ -r "$NVM_DIR/alias/default" ]]; then
+  _nvm_default="$(<"$NVM_DIR/alias/default")"
+  _nvm_default="${_nvm_default//[[:space:]]/}"
+  if [[ -d "$NVM_DIR/versions/node/${_nvm_default}/bin" ]]; then
+    export PATH="$NVM_DIR/versions/node/${_nvm_default}/bin:$PATH"
+  elif [[ -d "$NVM_DIR/versions/node/v${_nvm_default}/bin" ]]; then
+    export PATH="$NVM_DIR/versions/node/v${_nvm_default}/bin:$PATH"
+  fi
+  unset _nvm_default
 fi
-
-if [[ -s "$NVM_DIR/bash_completion" ]]; then
-  \. "$NVM_DIR/bash_completion"
-elif [[ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ]]; then
-  \. "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"
-fi
-
-# Deno
-export PATH="$HOME/.deno/bin:$PATH"
+nvm() {
+  unfunction nvm
+  if [[ -s "$NVM_DIR/nvm.sh" ]]; then
+    \. "$NVM_DIR/nvm.sh"
+  elif [[ -s "/opt/homebrew/opt/nvm/nvm.sh" ]]; then
+    \. "/opt/homebrew/opt/nvm/nvm.sh"
+  elif [[ -s "/usr/share/nvm/init-nvm.sh" ]]; then
+    \. "/usr/share/nvm/init-nvm.sh"
+  fi
+  if [[ -s "$NVM_DIR/bash_completion" ]]; then
+    \. "$NVM_DIR/bash_completion"
+  elif [[ -s "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm" ]]; then
+    \. "/opt/homebrew/opt/nvm/etc/bash_completion.d/nvm"
+  fi
+  nvm "$@"
+}
 
 # Antigravity
 export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
@@ -56,6 +69,7 @@ export PATH="$HOME/.antigravity/antigravity/bin:$PATH"
 # ユーザー固有
 export PATH="$HOME/dotfiles/bin:$PATH"
 export PATH="$HOME/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 export PATH="/usr/local/bin:$PATH"
 if [[ "$OSTYPE" == "darwin"* ]] && [[ -S "$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock" ]]; then
   export SSH_AUTH_SOCK="$HOME/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
@@ -396,11 +410,6 @@ if command -v zoxide &> /dev/null; then
     alias cd='z'
 fi
 
-# Auto Sandbox Hook
-if [[ -f "$HOME/.zsh-sandbox.zsh" ]]; then
-  source "$HOME/.zsh-sandbox.zsh"
-fi
-
 # sheldon（プラグイン管理 → zeno等をロード）
 if is_interactive_shell && command -v sheldon &> /dev/null; then
     eval "$(sheldon source)"
@@ -435,9 +444,6 @@ fi
 if is_interactive_shell && command -v starship &> /dev/null; then
     eval "$(starship init zsh)"
 fi
-
-# vibe-local
-export PATH="${HOME}/.local/bin:${PATH}"
 
 # nb add article - Add a note with article title and URL
 # Usage: nba <url>           - Auto-fetch title

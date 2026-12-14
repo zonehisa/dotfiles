@@ -1,8 +1,8 @@
 completions:
   - name: nb edit
     patterns:
-      - '^nb e( .*) ?$'
-      - '^nb edit( .*) ?$'
+      - '^nb e( .*)?$'
+      - '^nb edit( .*)?$'
     sourceCommand: "nb ls --no-color | grep -E '^\\[[0-9]+\\]'"
     options:
       --ansi: true

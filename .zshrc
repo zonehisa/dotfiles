@@ -546,3 +546,7 @@ function nbp() {
     rm -f "$tmpfile"
     echo "Imported image: ${filename}"
 }
+
+# opencode
+export PATH="$HOME/.opencode/bin:$PATH"
+export T3CODE_TELEMETRY_ENABLED=false

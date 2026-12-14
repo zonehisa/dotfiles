@@ -268,16 +268,6 @@ alias grt='cd "$(git rev-parse --show-toplevel || echo .)"'
 alias gclean='git clean --interactive -d'
 
 # ============================================
-# エイリアス - tmux
-# ============================================
-alias tm='tmux'
-alias ta='tmux attach'
-alias tls='tmux list-sessions'
-alias tmv='tmux split-window -v'
-alias tms='tmux split-window -h'
-alias tkill='tmux kill-session'
-
-# ============================================
 # エイリアス - Docker
 # ============================================
 alias d='docker'
@@ -405,9 +395,6 @@ if command -v zoxide &> /dev/null; then
     eval "$(zoxide init zsh)"
     alias cd='z'
 fi
-
-# kiro
-[[ "$TERM_PROGRAM" == "kiro" ]] && . "$(kiro --locate-shell-integration-path zsh)"
 
 # Auto Sandbox Hook
 if [[ -f "$HOME/.zsh-sandbox.zsh" ]]; then

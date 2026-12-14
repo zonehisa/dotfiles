@@ -20,15 +20,9 @@
                                 ],
                                 "from": {
                                     "key_code": "left_command",
-                                    "modifiers": {
-                                        "optional": ["any"]
-                                    }
+                                    "modifiers": { "optional": ["any"] }
                                 },
-                                "to": [
-                                    {
-                                        "key_code": "left_control"
-                                    }
-                                ],
+                                "to": [{ "key_code": "left_control" }],
                                 "type": "basic"
                             },
                             {
@@ -45,15 +39,9 @@
                                 ],
                                 "from": {
                                     "key_code": "left_control",
-                                    "modifiers": {
-                                        "optional": ["any"]
-                                    }
+                                    "modifiers": { "optional": ["any"] }
                                 },
-                                "to": [
-                                    {
-                                        "key_code": "left_command"
-                                    }
-                                ],
+                                "to": [{ "key_code": "left_command" }],
                                 "type": "basic"
                             },
                             {
@@ -70,15 +58,9 @@
                                 ],
                                 "from": {
                                     "key_code": "right_command",
-                                    "modifiers": {
-                                        "optional": ["any"]
-                                    }
+                                    "modifiers": { "optional": ["any"] }
                                 },
-                                "to": [
-                                    {
-                                        "key_code": "right_control"
-                                    }
-                                ],
+                                "to": [{ "key_code": "right_control" }],
                                 "type": "basic"
                             },
                             {
@@ -95,15 +77,9 @@
                                 ],
                                 "from": {
                                     "key_code": "right_control",
-                                    "modifiers": {
-                                        "optional": ["any"]
-                                    }
+                                    "modifiers": { "optional": ["any"] }
                                 },
-                                "to": [
-                                    {
-                                        "key_code": "right_command"
-                                    }
-                                ],
+                                "to": [{ "key_code": "right_command" }],
                                 "type": "basic"
                             }
                         ]
@@ -139,9 +115,7 @@
                                         "key_code": "c",
                                         "modifiers": ["left_command"]
                                     },
-                                    {
-                                        "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/translate-selection --from-clipboard'"
-                                    }
+                                    { "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/translate-selection --from-clipboard'" }
                                 ],
                                 "type": "basic"
                             }
@@ -178,9 +152,7 @@
                                         "key_code": "c",
                                         "modifiers": ["left_command"]
                                     },
-                                    {
-                                        "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/lookup-selection --from-clipboard'"
-                                    }
+                                    { "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/lookup-selection --from-clipboard'" }
                                 ],
                                 "type": "basic"
                             }
@@ -217,9 +189,7 @@
                                         "key_code": "c",
                                         "modifiers": ["left_command"]
                                     },
-                                    {
-                                        "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/speak-selection --from-clipboard'"
-                                    }
+                                    { "shell_command": "/bin/sh -c 'sleep 0.15; /Users/iroiropro/dotfiles/bin/speak-selection --from-clipboard'" }
                                 ],
                                 "type": "basic"
                             }

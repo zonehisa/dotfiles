@@ -1,0 +1,18 @@
+[user]
+	name = zonehisa
+	email = nijipapazoneokun123@gmail.com
+[core]
+	quotepath = false
+	editor = code --wait
+[color]
+	ui = true
+[init]
+	defaultBranch = main
+[ghq]
+	root = ~/ghq
+[credential "https://github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper = 
+	helper = !/opt/homebrew/bin/gh auth git-credential

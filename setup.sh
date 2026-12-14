@@ -16,68 +16,22 @@ BACKUP_SUFFIX=".bak.$(date +%Y%m%d_%H%M%S)"
 # "ソース(~からの相対パス):dotfiles内の相対パス"
 LINKS=(
   ".zshrc:.zshrc"
+  ".gitconfig:.gitconfig"
   ".config/sheldon/plugins.toml:.config/sheldon/plugins.toml"
   ".config/zeno/config.yml:.config/zeno/config.yml"
   ".config/starship.toml:.config/starship.toml"
-  ".config/starship_alt.toml:.config/starship_alt.toml"
-  ".config/starship_backup.toml:.config/starship_backup.toml"
-  ".config/tmux/tmux.conf:.config/tmux/tmux.conf"
-  ".config/alacritty/alacritty.toml:.config/alacritty/alacritty.toml"
   ".config/aerospace/aerospace.toml:.config/aerospace/aerospace.toml"
-  ".config/karabiner/karabiner.json:.config/karabiner/karabiner.json"
   ".config/git/ignore:.config/git/ignore"
   ".config/gh/config.yml:.config/gh/config.yml"
+  ".config/nvim:.config/nvim"
+  ".config/wezterm:.config/wezterm"
   "Library/Application Support/lazygit/config.yml:.config/lazygit/config.yml"
-  "raycast-scripts:raycast-scripts"
 )
 
-# nvim (ディレクトリごとコピー/リンク)
-NVIM_FILES=(
-  "init.lua"
-  "lazy-lock.json"
-  "lua/base.lua"
-  "lua/keymaps.lua"
-  "lua/config/lazy.lua"
-  "lua/plugins/autopairs.lua"
-  "lua/plugins/cmp.lua"
-  "lua/plugins/conform.lua"
-  "lua/plugins/emmet.lua"
-  "lua/plugins/fzf.lua"
-  "lua/plugins/lsp.lua"
-  "lua/plugins/lualine.lua"
-  "lua/plugins/markdown.lua"
-  "lua/plugins/statusline.lua"
-  "lua/plugins/theme.lua"
-  "lua/plugins/toggleterm.lua"
-  "lua/plugins/tree.lua"
-  "lua/plugins/treesitter.lua"
+# Karabiner-Elements は GUI 保存時にシンボリックリンクを上書きするためコピー配置とする
+COPIES=(
+  ".config/karabiner/karabiner.json:.config/karabiner/karabiner.json"
 )
-
-for f in "${NVIM_FILES[@]}"; do
-  LINKS+=(".config/nvim/$f:.config/nvim/$f")
-done
-
-# wezterm
-WEZTERM_FILES=(
-  "wezterm.lua"
-  "appearance.lua"
-  "keymaps.lua"
-  "statusbar.lua"
-  "tab.lua"
-  "workspace.lua"
-  "modules/aws_profile.lua"
-  "modules/color.lua"
-  "modules/edit_prompt.lua"
-  "modules/functions.lua"
-  "modules/hyperlinks.lua"
-  "modules/opacity.lua"
-  "modules/quick_select.lua"
-  "modules/toggle_term.lua"
-)
-
-for f in "${WEZTERM_FILES[@]}"; do
-  LINKS+=(".config/wezterm/$f:.config/wezterm/$f")
-done
 
 # ---- ヘルパー関数 ----
 info()  { echo -e "\033[1;34m[INFO]\033[0m $*"; }
@@ -146,7 +100,7 @@ restore_latest_backup() {
 do_init() {
   info "設定ファイルを $DOTFILES_DIR にコピーします..."
 
-  for entry in "${LINKS[@]}"; do
+  for entry in "${LINKS[@]}" "${COPIES[@]}"; do
     src="$HOME/${entry%%:*}"
     dst="$DOTFILES_DIR/${entry##*:}"
 
@@ -215,6 +169,29 @@ do_link() {
     ok "リンク: $link_path → $target"
   done
 
+  for entry in "${COPIES[@]}"; do
+    target="$DOTFILES_DIR/${entry##*:}"
+    link_path="$HOME/${entry%%:*}"
+
+    if [[ ! -e "$target" ]]; then
+      warn "スキップ（dotfilesにない）: $target"
+      continue
+    fi
+
+    if [[ -f "$link_path" ]] && [[ ! -L "$link_path" ]] && cmp -s "$target" "$link_path"; then
+      ok "同期済み: $link_path"
+      continue
+    fi
+
+    if [[ -e "$link_path" ]] || [[ -L "$link_path" ]]; then
+      backup_existing_path "$link_path"
+    fi
+
+    mkdir -p "$(dirname "$link_path")"
+    cp "$target" "$link_path"
+    ok "コピー: $target → $link_path"
+  done
+
   info "link 完了！新しいターミナルを開いて動作確認してください。"
 }
 
@@ -237,6 +214,7 @@ do_unlink() {
     fi
   done
 
+  # COPIES は実機側で直接編集される可能性があるため、通常ファイルのまま保持する
   info "unlink 完了！"
 }
 

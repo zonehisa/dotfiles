@@ -34,6 +34,11 @@ translate_text_local() {
     local engine="${TRANSLATE_ENGINE:-plamo}"
     local client_bin="${LOCAL_TRANSLATE_CLIENT:-${APPLE_TRANSLATE_BIN:-$SCRIPT_DIR/native/apple-translate-daemon}}"
     local local_socket=""
+    local output=""
+    local label=""
+    local timeout_sec=""
+    local max_polls=0
+    local i=0
 
     case "$engine" in
         plamo)
@@ -47,11 +52,68 @@ translate_text_local() {
             ;;
     esac
 
-    if [ ! -x "$client_bin" ] || [ ! -S "$local_socket" ]; then
+    if [ ! -x "$client_bin" ]; then
         return 1
     fi
 
-    printf '%s' "$input" | "$client_bin" --client "$local_socket" "$source_language" "$target_language" 2>/dev/null
+    if [ -S "$local_socket" ]; then
+        if output="$(printf '%s' "$input" | "$client_bin" --client "$local_socket" "$source_language" "$target_language" 2>/dev/null)" && [ -n "$output" ]; then
+            printf '%s' "$output"
+            return 0
+        fi
+    fi
+
+    if [ "$engine" != "plamo" ] || [ "${PLAMO_TRANSLATE_AUTOSTART:-1}" = "0" ]; then
+        return 1
+    fi
+
+    label="${PLAMO_TRANSLATE_LAUNCHD_LABEL:-jp.zonetech.plamo-translate-daemon}"
+    if [ -S "$local_socket" ]; then
+        if [ -n "${PLAMO_TRANSLATE_START_BIN:-}" ]; then
+            rm -f "$local_socket"
+        elif /bin/launchctl print "gui/${UID}/${label}" 2>/dev/null | grep -q "state = running"; then
+            return 1
+        else
+            rm -f "$local_socket"
+        fi
+    fi
+
+    if [ -n "${PLAMO_TRANSLATE_START_BIN:-}" ]; then
+        "$PLAMO_TRANSLATE_START_BIN" "$local_socket" >/dev/null 2>&1 || return 1
+    else
+        if ! /bin/launchctl kickstart "gui/${UID}/${label}" >/dev/null 2>&1; then
+            if [ -f "$HOME/Library/LaunchAgents/${label}.plist" ]; then
+                /bin/launchctl bootstrap "gui/${UID}" "$HOME/Library/LaunchAgents/${label}.plist" >/dev/null 2>&1 || true
+                /bin/launchctl kickstart "gui/${UID}/${label}" >/dev/null 2>&1 || return 1
+            else
+                return 1
+            fi
+        fi
+    fi
+
+    timeout_sec="${PLAMO_TRANSLATE_START_TIMEOUT_SEC:-20}"
+    case "$timeout_sec" in
+        ''|*[!0-9]*) timeout_sec=20 ;;
+    esac
+    max_polls=$((timeout_sec * 5))
+    while [ "$i" -lt "$max_polls" ]; do
+        if [ -S "$local_socket" ]; then
+            break
+        fi
+        sleep 0.2
+        i=$((i + 1))
+    done
+
+    if [ ! -S "$local_socket" ]; then
+        return 1
+    fi
+
+    if output="$(printf '%s' "$input" | "$client_bin" --client "$local_socket" "$source_language" "$target_language" 2>/dev/null)" && [ -n "$output" ]; then
+        printf '%s' "$output"
+        return 0
+    fi
+
+    return 1
 }
 
 google_translate_api_key() {

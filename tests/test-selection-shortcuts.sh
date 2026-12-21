@@ -491,4 +491,95 @@ fi
 [[ ! -e "$SELECTION_COPY_LOG" ]] || fail "normal overlap captured selection"
 rmdir "$guard_lock"
 
+# On-demand cold start for local plamo translation.
+LOCAL_CLIENT_STUB="$STUB_BIN/local-translate-client"
+LOCAL_START_STUB="$STUB_BIN/local-translate-start"
+LOCAL_NOOP_START_STUB="$STUB_BIN/local-translate-noop-start"
+LOCAL_SOCKET="$SELECTION_TEST_ROOT/plamo.sock"
+LOCAL_START_PID_FILE="$SELECTION_TEST_ROOT/plamo-start.pid"
+
+cat > "$LOCAL_CLIENT_STUB" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+[[ "${1:-}" == "--client" ]] || exit 1
+socket_path="${2:-}"
+[[ -S "$socket_path" ]] || exit 1
+cat >/dev/null
+printf 'ローカル翻訳'
+EOF
+
+cat > "$LOCAL_START_STUB" <<EOF
+#!/bin/bash
+set -euo pipefail
+socket_path="\$1"
+/usr/bin/python3 -c '
+import os, socket, sys, time
+sock_path = sys.argv[1]
+time.sleep(0.3)
+srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+srv.bind(sock_path)
+srv.listen(1)
+time.sleep(3)
+srv.close()
+' "\$socket_path" >/dev/null 2>&1 &
+printf '%s' "\$!" > "$LOCAL_START_PID_FILE"
+EOF
+
+cat > "$LOCAL_NOOP_START_STUB" <<'EOF'
+#!/bin/bash
+exit 0
+EOF
+
+chmod +x "$LOCAL_CLIENT_STUB" "$LOCAL_START_STUB" "$LOCAL_NOOP_START_STUB"
+
+rm -f "$CLIPBOARD_FILE" "$LOCAL_SOCKET" "$LOCAL_START_PID_FILE"
+: > "$CURL_LOG"
+: > "$OSASCRIPT_LOG"
+ondemand_output="$(env \
+  PATH="$STUB_BIN:/usr/bin:/bin" \
+  TRANSLATE_ENGINE=plamo \
+  LOCAL_TRANSLATE_CLIENT="$LOCAL_CLIENT_STUB" \
+  PLAMO_TRANSLATE_SOCKET="$LOCAL_SOCKET" \
+  PLAMO_TRANSLATE_START_BIN="$LOCAL_START_STUB" \
+  PLAMO_TRANSLATE_START_TIMEOUT_SEC=5 \
+  CLIPBOARD_FILE="$CLIPBOARD_FILE" \
+  PBPaste_VALUE="Hello world" \
+  "$SCRIPT_ROOT/translate-selection" --from-clipboard 2>&1)"
+if [[ -f "$LOCAL_START_PID_FILE" ]]; then
+  kill "$(cat "$LOCAL_START_PID_FILE")" 2>/dev/null || true
+fi
+[[ "$ondemand_output" == *'→ 日本語'* ]] || fail "on-demand local translation did not report direction"
+[[ "$(cat "$CLIPBOARD_FILE")" == 'ローカル翻訳' ]] || fail "on-demand local translation was not copied"
+[[ ! -s "$CURL_LOG" ]] || fail "on-demand local translation unexpectedly called Google API"
+
+# Autostart timeout should fall back to Google Cloud Translation.
+rm -f "$CLIPBOARD_FILE" "$LOCAL_SOCKET"
+: > "$CURL_LOG"
+timeout_fallback_output="$(env \
+  PATH="$STUB_BIN:/usr/bin:/bin" \
+  TRANSLATE_ENGINE=plamo \
+  LOCAL_TRANSLATE_CLIENT="$LOCAL_CLIENT_STUB" \
+  PLAMO_TRANSLATE_SOCKET="$LOCAL_SOCKET" \
+  PLAMO_TRANSLATE_START_BIN="$LOCAL_NOOP_START_STUB" \
+  PLAMO_TRANSLATE_START_TIMEOUT_SEC=1 \
+  CLIPBOARD_FILE="$CLIPBOARD_FILE" \
+  CURL_MODE=success \
+  CURL_RESPONSE='{"data":{"translations":[{"translatedText":"フォールバック翻訳"}]}}' \
+  CURL_EXPECTED_SL=en \
+  CURL_EXPECTED_TL=ja \
+  CURL_EXPECTED_Q="Hello world" \
+  CURL_EXPECTED_KEY="test-key" \
+  CURL_HTTP_STATUS=200 \
+  CURL_LOG="$CURL_LOG" \
+  GOOGLE_CLOUD_TRANSLATE_API_KEY=test-key \
+  GOOGLE_CLOUD_TRANSLATE_DISABLE_KEYCHAIN=1 \
+  PBPaste_VALUE="Hello world" \
+  "$SCRIPT_ROOT/translate-selection" --from-clipboard 2>&1)"
+[[ "$timeout_fallback_output" == *'→ 日本語'* ]] || fail "autostart timeout fallback did not report direction"
+[[ "$(cat "$CLIPBOARD_FILE")" == 'フォールバック翻訳' ]] || fail "autostart timeout did not fall back to Google API"
+[[ -s "$CURL_LOG" ]] || fail "autostart timeout fallback did not call Google API"
+
+/usr/bin/python3 -c 'import py_compile, sys; py_compile.compile(sys.argv[1], cfile=sys.argv[2], doraise=True)' \
+  "$ROOT/bin/lib/plamo_translate_daemon.py" "$SELECTION_TEST_ROOT/plamo_translate_daemon.pyc"
+
 printf 'selection-shortcuts: passed (translation+copy recovery; no automatic paste)\n'
